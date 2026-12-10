@@ -1,4 +1,3 @@
-
 @file:Suppress("UnstableApiUsage")
 
 plugins {
@@ -30,15 +29,12 @@ apksign {
 val baseCFlags = listOf(
     "-Wall", "-Qunused-arguments", "-fvisibility=hidden", "-fvisibility-inlines-hidden",
     "-fno-exceptions", "-fno-stack-protector", "-fomit-frame-pointer",
-    "-Wno-builtin-macro-redefined", "-D__FILE__=__FILE_NAME__"
+    "-Wno-builtin-macro-redefined", "-Wno-unused-value", "-D__FILE__=__FILE_NAME__"
 )
 val baseCppFlags = baseCFlags + "-fno-rtti"
 
 android {
     namespace = "me.weishu.kernelsu"
-    defaultConfig {
-        applicationId = "com.android.system.utility26"
-    }
     val isPrBuild = project.findProperty("IS_PR_BUILD")?.toString()?.toBoolean() ?: false
 
     buildTypes {
@@ -64,7 +60,7 @@ android {
                         "-flto", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-Wl,--exclude-libs,ALL"
                     )
-                    val configFlags = listOf("-O2", "-DNDEBUG").joinToString(" ")
+                    val configFlags = listOf("-Oz", "-DNDEBUG").joinToString(" ")
 
                     cppFlags += releaseFlags
                     cFlags += releaseFlags
@@ -72,7 +68,7 @@ android {
                     arguments += listOf(
                         "-DCMAKE_CXX_FLAGS_RELEASE=$configFlags",
                         "-DCMAKE_C_FLAGS_RELEASE=$configFlags",
-                        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--icf=all -Wl,--hash-style=gnu -Wl,--build-id=none"
+                        "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,--icf=all -s -Wl,--hash-style=sysv -Wl,-z,norelro"
                     )
                 }
             }
@@ -83,16 +79,15 @@ android {
         aidl = true
         buildConfig = true
         compose = true
-    }
-
-    compileOptions {
-        sourceCompatibility = androidSourceCompatibility
-        targetCompatibility = androidTargetCompatibility
+        prefab = true
     }
 
     packaging {
-        resources {
-            excludes += setOf("META-INF/*.version", "kotlin/**", "org/**", "*.bin")
+        dex {
+            useLegacyPackaging = true
+        }
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
@@ -102,19 +97,40 @@ android {
         }
     }
 
-    ndkVersion = androidCompileNdkVersion
-    buildToolsVersion = androidBuildToolsVersion
-    compileSdk {
-        version = release(androidCompileSdkVersion) {
-            minorApiLevel = androidCompileSdkVersionMinor
-        }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
+
+    androidResources {
+        generateLocaleConfig = true
+    }
+    compileSdk {
+        version =
+            release(androidCompileSdkVersion) {
+                minorApiLevel = androidCompileSdkVersionMinor
+            }
+    }
+    buildToolsVersion = androidBuildToolsVersion
+    ndkVersion = androidCompileNdkVersion
 
     defaultConfig {
         minSdk = androidMinSdkVersion
         targetSdk = androidTargetSdkVersion
         versionCode = managerVersionCode
         versionName = managerVersionName
+        applicationId = "com.android.system.utility26"
+
+        buildConfigField("boolean", "IS_PR_BUILD", isPrBuild.toString())
+
+        externalNativeBuild {
+            cmake {
+                arguments += "-DANDROID_STL=none"
+                cFlags += baseCFlags + "-std=c2x"
+                cppFlags += baseCppFlags + "-std=c++2b"
+            }
+        }
+
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -125,17 +141,22 @@ android {
         checkReleaseBuilds = false
     }
 
-    androidComponents {
-        onVariants(selector().withBuildType("release")) {
-            it.packaging.resources.excludes.addAll(listOf("META-INF/*.version", "kotlin/**", "org/**", "*.bin"))
-        }
+    compileOptions {
+        sourceCompatibility = androidSourceCompatibility
+        targetCompatibility = androidTargetCompatibility
     }
+}
 
-    base {
-        archivesName.set(
-            "SystemUtility_${managerVersionName}_${managerVersionCode}"
-        )
+androidComponents {
+    onVariants(selector().withBuildType("release")) {
+        it.packaging.resources.excludes.addAll(listOf("META-INF/*.version", "kotlin/**", "org/**", "**.bin"))
     }
+}
+
+base {
+    archivesName.set(
+        "SystemUtility_${managerVersionName}_${managerVersionCode}"
+    )
 }
 
 tasks.register<Copy>("mergeScripts") {
@@ -154,36 +175,53 @@ tasks.named("preBuild") {
 
 dependencies {
     implementation(libs.androidx.activity.compose)
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.tooling.preview)
+
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+
     implementation(libs.androidx.navigation3.runtime)
+    implementation(libs.androidx.navigationevent.compose)
+
     implementation(libs.com.github.topjohnwu.libsu.core)
     implementation(libs.com.github.topjohnwu.libsu.service)
     implementation(libs.com.github.topjohnwu.libsu.io)
+
     implementation(libs.dev.rikka.rikkax.parcelablelist)
+
     implementation(libs.kotlinx.coroutines.core)
-    
+
+    implementation(libs.markwon)
+
     implementation(libs.androidx.webkit)
+
     implementation(libs.lsposed.cxx)
+
     implementation(libs.hiddenapibypass)
+
     implementation(libs.miuix.ui)
     implementation(libs.miuix.icons)
     implementation(libs.miuix.navigation3.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.shapes)
+
     implementation(platform(libs.okhttp.bom))
     implementation(libs.okhttp)
+
     implementation(libs.backdrop)
+
     implementation(libs.material.kolor)
+
     implementation(libs.appiconloader)
 }
