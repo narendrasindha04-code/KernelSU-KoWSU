@@ -1,4 +1,5 @@
-name: Build LKM for KernelSU
+name: Build LKM & Auto-Patch DFRoot
+
 on:
   workflow_call:
     inputs:
@@ -13,21 +14,70 @@ on:
         default: ''
         type: string
   workflow_dispatch:
+
 jobs:
   build-lkm:
     strategy:
       matrix:
         kmi:
-          - android12-5.10
-          - android13-5.10
-          - android13-5.15
-          - android14-5.15
-          - android14-6.1
           - android15-6.6
-          - android16-6.12
     uses: ./.github/workflows/ddk-lkm.yml
     with:
       kmi: ${{ matrix.kmi }}
       ddk_release: '20260313'
       expected_size2: ${{ inputs.expected_size2 || '' }}
       expected_hash2: ${{ inputs.expected_hash2 || '' }}
+
+  patch-dfroot:
+    needs: build-lkm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android SDK Build-Tools
+        uses: android-actions/setup-android@v3
+
+      - name: Download Built android15-6.6 LKM
+        uses: actions/download-artifact@v4
+        with:
+          name: android15-6.6-lkm
+          path: lkm_out/
+
+      - name: Patch, Align & Sign DFRoot_4.0.apk
+        run: |
+          set -e
+          # Prepare lib/arm64-v8a/libdfroot.so
+          mkdir -p patch_dir/lib/arm64-v8a
+          cp lkm_out/android15-6.6_kernelsu.ko patch_dir/lib/arm64-v8a/libdfroot.so
+
+          # Replace libdfroot.so inside DFRoot_4.0.apk WITHOUT compression (-0)
+          cp DFRoot_4.0.apk DFRoot_unsigned.apk
+          cd patch_dir
+          zip -0 ../DFRoot_unsigned.apk lib/arm64-v8a/libdfroot.so
+          cd ..
+
+          # Zipalign APK (Required for Android 15/16)
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          $BUILD_TOOLS/zipalign -p -f 4 DFRoot_unsigned.apk DFRoot_aligned.apk
+
+          # Decode Keystore (handles both raw base64 and multiline base64 safely)
+          echo "${{ secrets.KEYSTORE }}" | tr -d '\n\r ' | base64 -d > release.jks
+
+          # Sign APK with Private Keystore
+          $BUILD_TOOLS/apksigner sign \
+            --ks release.jks \
+            --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
+            --ks-pass pass:"${{ secrets.KEYSTORE_PASSWORD }}" \
+            --key-pass pass:"${{ secrets.KEY_PASSWORD }}" \
+            --out DFRoot_4.0_Private_Ready.apk \
+            DFRoot_aligned.apk
+
+          # Verify final APK signature
+          $BUILD_TOOLS/apksigner verify --verbose DFRoot_4.0_Private_Ready.apk
+
+      - name: Upload Ready DFRoot APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: DFRoot_4.0_Private_Ready
+          path: DFRoot_4.0_Private_Ready.apk
