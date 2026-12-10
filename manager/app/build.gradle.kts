@@ -3,7 +3,7 @@
 
 plugins {
     alias(libs.plugins.agp.app)
-    alias(libs.plugins.kotlin.compose.compiler)
+    alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.lsplugin.apksign)
     id("kotlin-parcelize")
