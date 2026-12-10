@@ -35,9 +35,6 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Setup Android SDK Build-Tools
-        uses: android-actions/setup-android@v3
-
       - name: Download Built android15-6.6 LKM
         uses: actions/download-artifact@v4
         with:
@@ -57,15 +54,19 @@ jobs:
           zip -0 ../DFRoot_unsigned.apk lib/arm64-v8a/libdfroot.so
           cd ..
 
-          # Zipalign APK (Required for Android 15/16)
-          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          $BUILD_TOOLS/zipalign -p -f 4 DFRoot_unsigned.apk DFRoot_aligned.apk
+          # Use pre-installed Android SDK Build-Tools
+          SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
 
-          # Decode Keystore (handles both raw base64 and multiline base64 safely)
+          # Zipalign APK (Required for Android 15/16)
+          "$BUILD_TOOLS/zipalign" -p -f 4 DFRoot_unsigned.apk DFRoot_aligned.apk
+
+          # Decode Keystore safely
           echo "${{ secrets.KEYSTORE }}" | tr -d '\n\r ' | base64 -d > release.jks
 
           # Sign APK with Private Keystore
-          $BUILD_TOOLS/apksigner sign \
+          "$BUILD_TOOLS/apksigner" sign \
             --ks release.jks \
             --ks-key-alias "${{ secrets.KEY_ALIAS }}" \
             --ks-pass pass:"${{ secrets.KEYSTORE_PASSWORD }}" \
@@ -74,7 +75,7 @@ jobs:
             DFRoot_aligned.apk
 
           # Verify final APK signature
-          $BUILD_TOOLS/apksigner verify --verbose DFRoot_4.0_Private_Ready.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose DFRoot_4.0_Private_Ready.apk
 
       - name: Upload Ready DFRoot APK
         uses: actions/upload-artifact@v4
